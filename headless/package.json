@@ -1,7 +1,7 @@
 {
   "name": "RFview",
-  "version": "1.2.0",
-  "description": "RFview — headless CLI build (display-free, jsdom-based)",
+  "version": "1.2.1",
+  "description": "RFview - CLI",
   "main": "main.js",
   "author": {
     "name": "Danny Incarnato",

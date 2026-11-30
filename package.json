@@ -1,6 +1,6 @@
 {
   "name": "RFview",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "RFview — RNA Framework Structure Viewer",
   "main": "main.js",
   "author": {
@@ -97,13 +97,7 @@
       "category": "Science",
       "icon": "assets/icon.png"
     },
-    "publish": null,
-    "extraFiles": [
-      {
-       	"from": "/data/bin/RFviewJS/headless/libz.so.1.arm64",
-        "to": "usr/lib/libz.so.1"
-      }
-    ]
+    "publish": null
   },
   "dependencies": {
     "electron-squirrel-startup": "^1.0.1"

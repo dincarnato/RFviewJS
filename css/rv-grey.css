@@ -34,6 +34,7 @@
     /* Backbone */
     --rv-backbone:       #bbb;
     --rv-backbone-width: 1.4;
+    --rv-backbone-stretch-width: 4.2;
 
     /* Base-pairs */
     --rv-basepair:       #ffcc00;

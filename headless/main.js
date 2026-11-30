@@ -56,7 +56,7 @@ if (isCLI) {
 if (cliArgs.help || cliArgs.h) {
 
     console.log(`
- RFview (v1.2.0)
+ RFview (v1.2.1)
  RNA Framework Structure Viewer [https://github.com/dincarnato/RFviewJS]
 
  Author:   Danny Incarnato (dincarnato[at]rnaframework.com)
@@ -80,11 +80,14 @@ if (cliArgs.help || cliArgs.h) {
                                 computed from the alignment
  --helixCovAnno     <string>    R-scape's .helixcov helix-level covariation file
  --layout           <string>    Layout for RNA secondary structure rendering:
-                                  - auto (automatically determines the best layout 
-                                    between naview and radiate to avoid overlaps
-                                    between helices) [default]
-                                  - naview
+                                  - auto (picks the layout with the fewest helix
+                                    overlaps, trying extradiate, then radiate,
+                                    then naview) [default]
                                   - radiate
+                                  - extradiate (Extended Radiate: radiate, with
+                                    colliding exterior-loop helices pushed apart
+                                    along a stretched, thicker backbone segment)
+                                  - naview
  --svg              <string>    Path to the output SVG file (Default: <structureFile basename>.svg)
  --pdf              <string>    Path to the output PDF file
  --noLegend                     Omits legends from the exported SVG/PDF
@@ -95,6 +98,9 @@ if (cliArgs.help || cliArgs.h) {
  --noInsets                     Omits inset panels for non-nested interactions in Stockholm alignments from 
                                 the exported SVG/PDF
  --incSsEnds                    Includes single-stranded 5'/3' ends in Stockholm structures
+ --plotGaps                     Renders every column of Stockholm alignments, including those normally
+                                left out because they are mostly gaps (shown as white circles with a
+                                grey outline)
  --help                         Shows this help message
 
 `);
@@ -385,7 +391,7 @@ async function runHeadless(args) {
         console.error(`[!] Error: Helix covariation file ${args.helixCovAnno} not found`); process.exit(1);
     }
 
-    const validLayouts = ['auto', 'naview', 'radiate'];
+    const validLayouts = ['auto', 'radiate', 'extradiate', 'naview'];
     const layout = (args.layout || 'auto').toLowerCase();
     if (!validLayouts.includes(layout)) {
         console.error(`[!] Error: unknown layout "${layout}" (available: ${validLayouts.join(', ')})`); process.exit(1);
@@ -484,6 +490,7 @@ async function runHeadless(args) {
 
     // Run the same logic as the renderer payload
     const viewer = new RFviewJS(document.getElementById('viewer'), { statusBar: false });
+    if (args.plotGaps) RFviewJS.plotGaps = true; // Before the alignment is parsed
     if (layout && layout !== 'auto') viewer.setLayoutAlgorithm(layout);
     if (args.noLegend) viewer._noLegend = true;
 
