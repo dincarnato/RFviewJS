@@ -54,7 +54,7 @@ if (isCLI) {
 if (cliArgs.help || cliArgs.h) {
 
     console.log(`
- RFview (v1.2.0)
+ RFview (v1.2.1)
  RNA Framework Structure Viewer [https://github.com/dincarnato/RFviewJS]
 
  Author:   Danny Incarnato (dincarnato[at]rnaframework.com)
@@ -79,11 +79,14 @@ if (cliArgs.help || cliArgs.h) {
                                 computed from the alignment
  --helixCovAnno     <string>    R-scape's .helixcov helix-level covariation file
  --layout           <string>    Layout for RNA secondary structure rendering:
-                                  - auto (automatically determines the best layout 
-                                    between naview and radiate to avoid overlaps
-                                    between helices) [default]
-                                  - naview
+                                  - auto (picks the layout with the fewest helix
+                                    overlaps, trying extradiate, then radiate,
+                                    then naview) [default]
                                   - radiate
+                                  - extradiate (Extended Radiate: radiate, with
+                                    colliding exterior-loop helices pushed apart
+                                    along a stretched, thicker backbone segment)
+                                  - naview
  --svg              <string>    Path to the output SVG file (Default: <structureFile basename>.svg)
  --pdf              <string>    Path to the output PDF file
  --noLegend                     Omits legends from the exported SVG/PDF
@@ -94,6 +97,9 @@ if (cliArgs.help || cliArgs.h) {
  --noInsets                     Omits inset panels for non-nested interactions in Stockholm alignments from 
                                 the exported SVG/PDF
  --incSsEnds                    Includes single-stranded 5'/3' ends in Stockholm structures
+ --plotGaps                     Renders every column of Stockholm alignments, including those normally
+                                left out because they are mostly gaps (shown as white circles with a
+                                grey outline)
  --help                         Shows this help message
 
 `);
@@ -276,7 +282,6 @@ ipcMain.handle('headless-done', async (_, svgText, outPath, pdfPath) => {
             const pdfData = await hw.webContents.printToPDF({
                 printBackground: true,
                 margins: { marginType: 'none' },
-                preferCSSPageSize: true, // Use the @page size above (the SVG size) instead of Letter
             });
             fs.writeFileSync(pdfPath, pdfData);
             console.log(`PDF written to: ${pdfPath}`);
@@ -292,14 +297,14 @@ ipcMain.handle('headless-done', async (_, svgText, outPath, pdfPath) => {
 // chunks of whole lines and feeds them to RFview's own Stockholm reader, so it is never held in
 // memory as a whole (RFview keeps the first 1000 sequences as text for the alignment view and uses
 // all of them, compactly, for the consensus: GSC up to 1000 sequences, PB above).
-// The source is any readable byte stream (file stream, HTTPS response).
+// source: any readable byte stream (file stream, HTTPS response).
 let structureStream = null;
 function lineChunks(source, minChars = 1024 * 1024) {
     const { StringDecoder } = require('string_decoder');
-    const decoder = new StringDecoder('utf8'); // Keeps multi-byte characters split across reads intact
+    const decoder = new StringDecoder('utf8'); // keeps multi-byte characters split across reads intact
     const it = source[Symbol.asyncIterator]();
     let carry = '', done = false;
-    const read = async () => { // Append the next piece to carry, false at the end of the stream
+    const read = async () => { // append the next piece to carry; false at the end of the stream
         const { value, done: end } = await it.next();
         if (end) { done = true; carry += decoder.end(); return false; }
         carry += decoder.write(value);
@@ -311,13 +316,13 @@ function lineChunks(source, minChars = 1024 * 1024) {
             while (!done && carry.length < n) await read();
             return carry.slice(0, n);
         },
-        // Next block of complete lines (at least minChars unless the stream ends, without the final
+        // Next block of complete lines (at least minChars unless the stream ends; without the final
         // line break), or null at the end of the stream
         async next() {
             while (!done && carry.length < minChars) await read();
             let cut = done ? carry.length : carry.lastIndexOf('\n');
             if (cut < 0) cut = carry.lastIndexOf('\r');
-            while (cut < 0 && !done) { // One line longer than minChars: read until it ends
+            while (cut < 0 && !done) { // one line longer than minChars: read until it ends
                 await read();
                 cut = done ? carry.length : carry.lastIndexOf('\n');
                 if (cut < 0) cut = carry.lastIndexOf('\r');
@@ -362,7 +367,7 @@ async function runHeadless(args) {
     }
 
     if (args.rfam && !/^RF\d+$/i.test(args.rfam)) {
-        console.error(`[!] Error: invalid Rfam ID "${args.rfam}", must be RF followed by digits`); app.exit(1); return;
+        console.error(`[!] Error: invalid Rfam ID "${args.rfam}" — must be RF followed by digits`); app.exit(1); return;
     }
 
     if (args.structureFile && !fs.existsSync(args.structureFile)) {
@@ -385,14 +390,14 @@ async function runHeadless(args) {
         console.error(`[!] Error: Helix covariation file ${args.helixCovAnno} not found`); app.exit(1); return;
     }
 
-    const validLayouts = ['auto', 'naview', 'radiate'];
+    const validLayouts = ['auto', 'radiate', 'extradiate', 'naview'];
     const layout = (args.layout || 'auto').toLowerCase();
     if (!validLayouts.includes(layout)) {
         console.error(`[!] Error: unknown layout "${layout}" (available: ${validLayouts.join(', ')})`); app.exit(1); return;
     }
 
     // Stockholm input (an Rfam alignment, or a --structureFile starting with '# STOCKHOLM') is
-    // streamed to the renderer (see lineChunks), other structure files are read whole.
+    // streamed to the renderer (see lineChunks); other structure files are read whole.
     let structureText = null, structureName, streamStructure = false;
     if (args.rfam) {
         const rfamId = args.rfam.toUpperCase();
@@ -404,7 +409,7 @@ async function runHeadless(args) {
             });
             if (res.statusCode !== 200) {
                 res.resume();
-                throw new Error(`HTTP ${res.statusCode}, family "${rfamId}" not found on Rfam`);
+                throw new Error(`HTTP ${res.statusCode} — family "${rfamId}" not found on Rfam`);
             }
             structureStream = lineChunks(res);
             if (!isStockholmHead(await structureStream.head())) {
@@ -493,16 +498,17 @@ async function runHeadless(args) {
 
         // Embeds all data as JSON so no IPC hand-off is needed.
         // executeJavaScript runs in the renderer's main world where RFviewJS is defined.
-        const payload = JSON.stringify({ structureText, streamStructure, structureName, xmlText, annotText, annotName, helixCovText, helixCovName, layoutText, layout, outPath, pdfPath, noLegend: !!args.noLegend, noPk: !!args.noPk, noLabels: !!args.noLabels, noInsets: !!args.noInsets, incSsEnds: !!args.incSsEnds, percCanonical: !!args.percCanonical });
+        const payload = JSON.stringify({ structureText, streamStructure, structureName, xmlText, annotText, annotName, helixCovText, helixCovName, layoutText, layout, outPath, pdfPath, noLegend: !!args.noLegend, noPk: !!args.noPk, noLabels: !!args.noLabels, noInsets: !!args.noInsets, incSsEnds: !!args.incSsEnds, plotGaps: !!args.plotGaps, percCanonical: !!args.percCanonical });
 
         const code = `
 (async function () {
   try {
     const d = ${payload};
 
-    // Creates a fresh viewer. app.js already added a .rv div, RFviewJS adds
-    // another and works entirely within its own root, so there is no conflict.
+    /* Creates a fresh viewer. app.js already added a .rv div; RFviewJS adds
+       another and works entirely within its own root — no conflict.        */
     const viewer = new RFviewJS(document.getElementById('viewer'), { statusBar: false });
+    if (d.plotGaps) RFviewJS.plotGaps = true; // Before the alignment is parsed
     if (d.layout && d.layout !== 'auto') viewer.setLayoutAlgorithm(d.layout);
     if (d.noLegend) viewer._noLegend = true;
 
@@ -579,7 +585,7 @@ async function runHeadless(args) {
     /* Apply helix-level covariation post-load */
     if (d.helixCovText) {
       try {
-        viewer.loadCov(d.helixCovText); // Auto-detects helixcov format
+        viewer.loadCov(d.helixCovText); // auto-detects helixcov format
       } catch (e) {
         console.warn('[!] Warning: Cannot load helix annotations: ' + e.message);
       }
@@ -596,7 +602,7 @@ async function runHeadless(args) {
     }
 
     /* Export SVG (synchronous, no download dialog) */
-    viewer._render(); // Re-render to apply any visibility flags (noPk, noLabels, noInsets)
+    viewer._render();  // re-render to apply any visibility flags (noPk, noLabels, noInsets)
     const svgText = viewer.exportSVGString();
     if (!svgText) { window.electronAPI.headlessError('exportSVGString() returned empty.'); return; }
 
@@ -618,7 +624,7 @@ async function runHeadless(args) {
 
     setTimeout(() => {
 
-        console.error('[!] Error: timed out, the renderer did not respond within 5 min.');
+        console.error('[!] Error: timed out — renderer did not respond within 5 min.');
         app.exit(1);
 
     }, 300_000);
