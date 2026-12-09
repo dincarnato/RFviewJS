@@ -54,7 +54,7 @@ if (isCLI) {
 if (cliArgs.help || cliArgs.h) {
 
     console.log(`
- RFview (v1.2.1)
+ RFview (v1.2.2)
  RNA Framework Structure Viewer [https://github.com/dincarnato/RFviewJS]
 
  Author:   Danny Incarnato (dincarnato[at]rnaframework.com)
@@ -68,12 +68,14 @@ if (cliArgs.help || cliArgs.h) {
  
 
  Options                        Description
- --structureFile    <string>    Path to a structure file (.db, .dbn, .ct, .txt) or to 
+ --structureFile    <string>    Path to a structure file (.db, .dbn, .ct, .rdat, .txt) or to 
                                 a Stockholm alignment [required]
  --rfam             <string>    Rfam family ID to fetch directly from Rfam (e.g., RF00162)
                                 Note: --rfam and --structureFile are mutually exclusive
  --xml              <string>    Reactivity file (in RNA Framework's XML format)
- --basePairAnno     <string>    Pair-annotation file (.tsv, .txt) or R-scape's .cov file
+ --basePairAnno     <string>    R-scape's .cov file (for Stockholm alignments), and pair-annotation 
+                                file (.tsv, .txt) or dot-plot base-pairing probability file (for regular 
+                                structures)
  --percCanonical                For Stockholm alignments, colors every base-pair by % canonical pairs 
                                 computed from the alignment
  --helixCovAnno     <string>    R-scape's .helixcov helix-level covariation file
@@ -543,7 +545,8 @@ async function runHeadless(args) {
        any pairs that are not present in the consensus structure.            */
     if (d.annotText) {
       try {
-        viewer.loadCov(d.annotText);
+        if (/\.dp$/i.test(d.annotName || '')) viewer.loadPairProbabilities(d.annotText);
+        else viewer.loadCov(d.annotText);
       } catch (e) {
         console.warn('[!] Warning: Cannot load annotations: ' + e.message);
       }
