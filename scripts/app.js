@@ -202,11 +202,12 @@ document.addEventListener('drop', async e => {
         const ext = file.name.split('.').pop().toLowerCase();
         // RNApolis / DSSR pair types are recognized by content: both tools write plain
         // .csv / .json / .txt, so the extension alone cannot tell them from a structure.
-        const isLayout = ext !== 'xml' && RFviewJS.looksLikeLayout?.(content);
-        const isLw = !isLayout && ext !== 'xml' && RFviewJS.looksLikeLw?.(content);
+        const sniff = ext !== 'xml' && ext !== 'dp';
+        const isLayout = sniff && RFviewJS.looksLikeLayout?.(content);
+        const isLw = sniff && !isLayout && RFviewJS.looksLikeLw?.(content);
         const type = isLayout ? 'layout'
             : ext === 'xml' ? 'xml'
-            : (isLw || ['tsv','csv','cov','helixcov','json'].includes(ext)) ? 'tsv' : 'db';
+            : (isLw || ['tsv','csv','cov','helixcov','json','dp'].includes(ext)) ? 'tsv' : 'db';
         await handleIncomingFile({ type, content, name: file.name });
 
     }
